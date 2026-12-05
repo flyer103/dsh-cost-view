@@ -1,0 +1,211 @@
+{
+  "version": "2026-12-05",
+  "currency": "CNY",
+  "unit": "per_million_tokens",
+  "source": "DeepSeek 与 Moonshot 官方价目页，2026-12 抓取，已折算为人民币元 / 百万 token。Anthropic 未列入，见 docs/USAGE.md 的倍数口径。",
+  "defaultModel": "deepseek-flash",
+  "models": [
+    {
+      "id": "deepseek-flash",
+      "label": {
+        "zh": "DeepSeek-Flash",
+        "en": "DeepSeek-Flash"
+      },
+      "note": {
+        "zh": "写缓存按未命中价计费，不单独计缓存存储费；官方无 TTL 旋钮，缓存通常可存活数小时到数天。",
+        "en": "Cache writes bill at the miss price; no storage fee and no TTL switch."
+      },
+      "tiers": [
+        {
+          "id": "offpeak",
+          "label": {
+            "zh": "空闲",
+            "en": "Off-peak"
+          },
+          "prices": {
+            "input": 1,
+            "cacheRead": 0.02,
+            "cacheWrite": 1,
+            "output": 4
+          }
+        },
+        {
+          "id": "peak",
+          "label": {
+            "zh": "高峰",
+            "en": "Peak"
+          },
+          "prices": {
+            "input": 2,
+            "cacheRead": 0.04,
+            "cacheWrite": 2,
+            "output": 8
+          }
+        }
+      ],
+      "peak": {
+        "timezone": "Asia/Shanghai",
+        "weekdaysOnly": true,
+        "windows": [
+          [
+            "09:00",
+            "12:00"
+          ],
+          [
+            "14:00",
+            "18:00"
+          ]
+        ],
+        "note": {
+          "zh": "法定节假日未建模，节假日按高峰价显示会偏高。",
+          "en": "Public holidays are not modeled."
+        }
+      }
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "label": {
+        "zh": "DeepSeek-V4-Pro",
+        "en": "DeepSeek-V4-Pro"
+      },
+      "note": {
+        "zh": "与 Flash 同价目结构，单价约 3–4 倍。",
+        "en": "Same structure as Flash, roughly 3-4x the unit prices."
+      },
+      "tiers": [
+        {
+          "id": "offpeak",
+          "label": {
+            "zh": "空闲",
+            "en": "Off-peak"
+          },
+          "prices": {
+            "input": 4.5,
+            "cacheRead": 0.15,
+            "cacheWrite": 4.5,
+            "output": 13.5
+          }
+        },
+        {
+          "id": "peak",
+          "label": {
+            "zh": "高峰",
+            "en": "Peak"
+          },
+          "prices": {
+            "input": 9,
+            "cacheRead": 0.3,
+            "cacheWrite": 9,
+            "output": 27
+          }
+        }
+      ],
+      "peak": {
+        "timezone": "Asia/Shanghai",
+        "weekdaysOnly": true,
+        "windows": [
+          [
+            "09:00",
+            "12:00"
+          ],
+          [
+            "14:00",
+            "18:00"
+          ]
+        ],
+        "note": {
+          "zh": "同 DeepSeek 高峰时段。",
+          "en": "Same peak windows as DeepSeek."
+        }
+      }
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "label": {
+        "zh": "Kimi-K3.1-Pro",
+        "en": "Kimi-K3.1-Pro"
+      },
+      "note": {
+        "zh": "写缓存 5 分钟价等于未命中价，1 小时价翻倍；命中折扣 10 倍。",
+        "en": "5-minute cache writes bill at the miss price; 1-hour writes cost double; cache reads are 10x cheaper."
+      },
+      "tiers": [
+        {
+          "id": "standard",
+          "label": {
+            "zh": "标准",
+            "en": "Standard"
+          },
+          "prices": {
+            "input": 13,
+            "cacheRead": 1.3,
+            "cacheWrite": 13,
+            "output": 68
+          }
+        }
+      ],
+      "writeTiers": [
+        {
+          "id": "5m",
+          "label": {
+            "zh": "5 分钟",
+            "en": "5-minute"
+          },
+          "cacheWrite": 13
+        },
+        {
+          "id": "1h",
+          "label": {
+            "zh": "1 小时",
+            "en": "1-hour"
+          },
+          "cacheWrite": 26
+        }
+      ]
+    },
+    {
+      "id": "kimi-k3",
+      "label": {
+        "zh": "Kimi-K3",
+        "en": "Kimi-K3"
+      },
+      "note": {
+        "zh": "上一代 Kimi 价目，用于看代际差价。",
+        "en": "Previous Kimi generation, kept for a price-delta comparison."
+      },
+      "tiers": [
+        {
+          "id": "standard",
+          "label": {
+            "zh": "标准",
+            "en": "Standard"
+          },
+          "prices": {
+            "input": 20,
+            "cacheRead": 2,
+            "cacheWrite": 20,
+            "output": 100
+          }
+        }
+      ],
+      "writeTiers": [
+        {
+          "id": "5m",
+          "label": {
+            "zh": "5 分钟",
+            "en": "5-minute"
+          },
+          "cacheWrite": 20
+        },
+        {
+          "id": "1h",
+          "label": {
+            "zh": "1 小时",
+            "en": "1-hour"
+          },
+          "cacheWrite": 40
+        }
+      ]
+    }
+  ]
+}

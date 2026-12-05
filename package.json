@@ -1,0 +1,60 @@
+{
+  "name": "@flyer103/dsh-cost-view",
+  "version": "0.1.1",
+  "description": "DSH cost view: price the current session's token buckets with a model price table, and compare routes on the same usage without recomputing the trajectory.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./prices.json": "./prices.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "prices.json",
+    "cordis.patch.yml",
+    "dsh.plugin.json",
+    "README.md",
+    "README.zh.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check lib/index.js && node --check lib/client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-locale"
+      ],
+      "platform": "web"
+    }
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "cost",
+    "token-usage",
+    "prompt-cache"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "flyer103",
+    "email": "flyer103@gmail.com",
+    "url": "https://github.com/flyer103"
+  },
+  "homepage": "https://github.com/flyer103/dsh-cost-view",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flyer103/dsh-cost-view.git"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "dsh-cost-view",
+  "version": "0.1.1",
+  "main": "./lib/index.js",
+  "description": "Cost view for the DSH Web GUI: prices the session's four token buckets with a model price table and compares routes on the same usage.",
+  "contributes": {
+    "tools": [],
+    "skills": []
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/flyer103/dsh-cost-view",
+  "testedWith": {
+    "dsh": "0.2.2-rc.5",
+    "note": "metadata only; DSH does not read this file and enforces nothing from it"
+  }
+}

@@ -10,7 +10,7 @@ being true. Wire details live in [CONTRACT.md](CONTRACT.md); rationale in
 |---|---|
 | DSH | targets `0.2.2-rc.5` (contract checked against that build, and the tab opened in the Desktop GUI on 2026-12-05 — see Status in [README](../README.md)); no `engines.dsh` and no DSH peer dependency, so other releases are untested |
 | UI surface | Web GUI (including the Desktop app window); no terminal or headless rendering |
-| Node.js | `>= 22` for the repository and its tests; the plugin has no runtime dependencies |
+| Node.js | `>= 22` for the repository and its tests. The insight cards need zstd in the *DSH host* runtime (`zlib.zstdDecompressSync`, Node ≥ 22.15; DSH 0.2.2-rc.5 ships Node 24.21). Without it the ledger route answers `ledger-unavailable` and only the insight area degrades |
 | services | `webServer` (host half). The client half needs the `conversation.view` slot and `useProjection` |
 | profile | any DSH profile you actually run, e.g. `desktop` or `web` |
 
@@ -87,6 +87,75 @@ this table. Nothing here is computed — it is `prices.json` rendered. Model and
 the UI language when the table supplies both; tier ids fall back to `Off-peak` / `Peak` /
 `Standard`.
 
+### Insight cards
+
+Below the compare table, these panels answer a sharper question than "what did it cost": **which
+part of the bill bought nothing, and what would the alternatives have cost?**
+
+They read the session log (`session.v4.jsonl.zstd`) through `GET /cost-view/api/ledger`, so
+they need the log to be on this machine. The bill above never depends on them: if the ledger is
+missing, only this area shows a note.
+
+**Cache waste (缓存浪费).** The big number is the money spent re-sending prompt tokens that a
+cache hit should have covered. A step's *new* material is its prompt minus the previous prompt
+and the previous output; any miss above that is avoidable. Two causes are split:
+
+- **TTL pause (停顿)** — the gap before the step outlived the model's cache lifetime, so the
+  prefix was gone. Priced against `models[].cache.ttlMinutes`, else the selected write tier's
+  lifetime, else an hour.
+- **Prefix change (前缀变化)** — the gap was short, yet the prefix still missed. Usual suspects:
+  the tool schema changed, the working directory moved, a timestamp or UUID sits early in the
+  system prompt, an earlier message was edited, or a compaction rewrote the prefix.
+
+The first step of a session has nothing to hit, so its miss is never counted here. The small
+line underneath — *if every miss had hit* — is the ceiling: every prompt token at the hit price.
+The distance between the big number and the ceiling is the part no cache could have saved.
+
+**Gap ledger (间隔账本).** Every start-to-previous-end gap, bucketed `< 30 s`,
+`30 s – 5 min`, `5 – 30 min`, `> 30 min`, with the avoidable tokens and ¥ that bucket caused —
+whatever the cause. That is the useful reading in practice: a session can be 99% cached and still
+spend most of its regret inside `< 30 s`, which is prefix churn, not idle time.
+
+The TTL select re-splits the causes (5 minutes / 15 minutes / 1 hour / never) and re-prices the
+summary line: a gap longer than the TTL is a *pause*, shorter is a *prefix change*. Treat it as a
+what-if — the ledger's tokens do not change, only who gets blamed. **Never** is the floor: with an
+immortal cache no pause costs anything, so the summary reads ¥0 rather than "unknown".
+
+**Top leaks (最贵的几次未命中).** The five steps with the largest avoidable rebuild, each with
+turn, step, clock time, the gap before it, missed tokens, ¥, and a cause chip. This is the list
+to look at when you want one concrete thing to fix.
+
+**Efficiency profile (效率画像).** The harness knobs behind the bill, all measured from this
+session: first prompt size `F` (system prompt + tool schema + first message), median growth per
+step `g`, the context exponent `α`, tool schema bytes and tool count, tool-result characters
+per step, calls and retries per step, and compactions with the tokens they shadowed. `α` near 1
+means compaction holds the context flat; near 2 means every step re-reads the whole history.
+
+**What-if lab (反事实实验台).** `Recorded` is the provider's own bill for the live projection;
+`Scenario` re-prices the same ledger under whatever the three controls say, and `Δ` is the
+difference. The three levers are independent:
+
+- **Price table** — exact: same tokens, another table (and the tier follows the toolbar, so a
+  pinned `Peak` sticks).
+- **Assume TTL** — only gaps that cross the two lifetimes move. A longer TTL turns pauses into
+  hits (money saved); a shorter one turns previously-hit gaps into rebuilds (money added).
+  `never` means the cache never expires: lengthening to it can only save.
+- **Context cap** — every step's prompt is truncated to N tokens, keeping that step's original
+  hit/miss ratio. This is a **billing floor**, not a behaviour forecast: a real cap would change
+  what the agent does next, and the floor ignores that. Read it as "the same trajectory, with the
+  history trimmed".
+
+**Scorecard (记分卡).** The shape of the workload, normalised so two harnesses can be compared:
+$/step, $/turn, steps/turn, context/step, growth/step, miss concentration (share of all misses
+carried by the most expensive 5% of steps), prefix breaks per 100 steps, pause share of the
+waste, output share of the bill. Under it, a **cost per delivered task** grid: 4 / 8 / 16 turns at
+100% / 90% / 75% success, computed as `per-turn × turns ÷ success rate`. Success is an input, not
+an assumption — retries and failures are already inside the rate you type in.
+
+**Export report (导出报告).** One button, one Markdown file: the bill by bucket, the waste and its
+ceiling, the gap ledger under the current TTL, the scenario table and the scorecard. It is built
+from the same numbers on screen, so it can be pasted into a review without re-deriving anything.
+
 ## Where the numbers stop being true
 
 1. **Whole-session projection.** Every number is for the whole session, not for one turn or
@@ -105,6 +174,24 @@ the UI language when the table supplies both; tier ids fall back to `Off-peak` /
    bucket, so that row stays `0` and the miss share looks larger than on Anthropic or Kimi.
 7. **Hit rate is prompt-only.** It excludes output tokens, so it will not match a
    "tokens saved overall" figure computed a different way.
+8. **The insight cards are an estimate, not an invoice.** "Avoidable" is defined against the
+   previous step's prompt and output; a step that legitimately re-sends a large body (a re-read
+   file, a long tool result) can look like a leak if the harness re-emits more than it grew. The
+   order of magnitude is trustworthy; the last digit is not.
+9. **Compaction is charged to prefix change.** A rewritten prefix after compaction is reported
+   as a prefix break, not as "the price of not compacting" — the two are different decisions.
+10. **The ledger is local.** A session recorded on another machine, or one still in memory, has
+    no log here: the insight area degrades, the bill does not.
+11. **One TTL per reading.** The pause ledger attributes every step to the model currently
+    selected in the toolbar; a session that switched models mid-flight is split by the selected
+    table only.
+12. **A context cap is a floor, not a forecast.** The what-if cap truncates each recorded prompt
+    and keeps that step's hit/miss ratio. A real cap changes the agent's next step, so the true
+    bill could land on either side; the number shown is the cheapest the same trajectory could
+    have been at that cap.
+13. **A TTL what-if is a re-pricing, not a replay.** The ledger's tokens and gaps are fixed; only
+    the pause/prefix split and the ¥ of the affected steps move. It cannot model a provider that
+    charges a write premium, a cache that was cleared early, or a retry that never happened.
 
 ## Troubleshooting
 

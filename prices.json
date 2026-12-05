@@ -60,6 +60,13 @@
           "zh": "法定节假日未建模，节假日按高峰价显示会偏高。",
           "en": "Public holidays are not modeled."
         }
+      },
+      "cache": {
+        "ttlMinutes": 60,
+        "note": {
+          "zh": "官方口径是缓存可存活数小时到数天，没有 TTL 旋钮。这里按保守的 60 分钟建模，停顿账本据此判断一次重读是否本可避免。",
+          "en": "Officially the cache survives hours to days and has no TTL switch. Modeled conservatively at 60 minutes; the pause ledger uses it to decide whether a rebuild was avoidable."
+        }
       }
     },
     {
@@ -117,6 +124,13 @@
           "zh": "同 DeepSeek 高峰时段。",
           "en": "Same peak windows as DeepSeek."
         }
+      },
+      "cache": {
+        "ttlMinutes": 60,
+        "note": {
+          "zh": "官方口径是缓存可存活数小时到数天，没有 TTL 旋钮。这里按保守的 60 分钟建模，停顿账本据此判断一次重读是否本可避免。",
+          "en": "Officially the cache survives hours to days and has no TTL switch. Modeled conservatively at 60 minutes; the pause ledger uses it to decide whether a rebuild was avoidable."
+        }
       }
     },
     {
@@ -151,7 +165,8 @@
             "zh": "5 分钟",
             "en": "5-minute"
           },
-          "cacheWrite": 13
+          "cacheWrite": 13,
+          "ttlMinutes": 5
         },
         {
           "id": "1h",
@@ -159,7 +174,8 @@
             "zh": "1 小时",
             "en": "1-hour"
           },
-          "cacheWrite": 26
+          "cacheWrite": 26,
+          "ttlMinutes": 60
         }
       ]
     },
@@ -195,7 +211,8 @@
             "zh": "5 分钟",
             "en": "5-minute"
           },
-          "cacheWrite": 20
+          "cacheWrite": 20,
+          "ttlMinutes": 5
         },
         {
           "id": "1h",
@@ -203,7 +220,8 @@
             "zh": "1 小时",
             "en": "1-hour"
           },
-          "cacheWrite": 40
+          "cacheWrite": 40,
+          "ttlMinutes": 60
         }
       ]
     }

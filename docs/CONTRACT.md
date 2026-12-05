@@ -1,8 +1,8 @@
-# Contract — dsh-cost-view (v0.1.1)
+# Contract — dsh-cost-view (v0.3.0)
 
-Two halves, two surfaces. The host half is a plain ESM Cordis plugin serving one read-only
-JSON route; the client half is a browser ModuleLoader bundle that registers one Conversation
-View tab. They share no imports — only the route below.
+Two halves, two surfaces. The host half is a plain ESM Cordis plugin serving two read-only
+JSON routes; the client half is a browser ModuleLoader bundle that registers one Conversation
+View tab. They share no imports — only the routes below.
 
 ## Plugin identity
 
@@ -23,6 +23,7 @@ View tab. They share no imports — only the route below.
 | path | method | request | response |
 |---|---|---|---|
 | `/cost-view/api/prices` | GET | — (no body, no query) | `{ ok: true, prices }` \| `{ ok: false, code: 'prices-unavailable', message }` |
+| `/cost-view/api/ledger` | GET | `?session=<session id>` | `{ ok: true, ledger }` \| `{ ok: false, code: 'invalid-session' \| 'session-not-found' \| 'ledger-unavailable', message }` |
 
 Always HTTP `200` with `Content-Type: application/json; charset=utf-8` and
 `Cache-Control: no-store`; an unreadable or invalid table is reported in the body, not as a
@@ -35,6 +36,40 @@ Registration is skipped, with one `warn` log line, when `ctx.webServer` is missi
 `code: 'prices-unavailable'` is what the view renders as its error state. The three causes
 are: file unreadable (`ENOENT` and friends), not JSON (`prices file is not valid JSON: …`),
 structurally invalid (`prices file is invalid: <problems joined by '; '>`).
+
+### Ledger route
+
+The ledger is the per-step timeline behind the four buckets: one column per step, read from
+the durable session log at `$DSH_HOME/sessions/<project>/<session id>/session.v4.jsonl.zstd`.
+The browser cannot derive it — `tokenUsage` is already summed, and raw events are not shipped
+to the client — so the host reads the log and answers a compact, columnar payload.
+
+- `session` must be a UUID, optionally prefixed by `session-`:
+  `^(session-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`. Subagent
+  sessions are recorded under a bare UUID, top-level ones under `session-<uuid>`. Anything else
+  is refused before the filesystem is touched.
+- An id with no log on disk is `session-not-found` — a normal state for a session that has not
+  flushed yet, or one recorded on another machine.
+- An unreadable or corrupt log is `ledger-unavailable` with the underlying message.
+- The parsed ledger is memoized per session, keyed on the log's `mtime` and size (8 entries), so
+  a reload is cheap and an appended step invalidates it.
+- At most 20,000 steps are returned (the tail), which bounds the payload for marathon sessions.
+
+Payload shape (`version: 1`):
+
+| field | meaning |
+|---|---|
+| `session` | `{ id, createdAt, turns, steps, startedAt, endedAt }` |
+| `models[]` | `{ provider, model, toolBytes, toolCount }`, one entry per distinct request header |
+| `compactions` | `{ count, prunes, shadowedTokens, miss, read, write, out }`; summary calls bill outside the four buckets |
+| `steps.turn`, `steps.step` | the step's position |
+| `steps.start`, `steps.end` | epoch ms; `end` is the `step/end` time, or the last event seen |
+| `steps.miss`, `read`, `write`, `out` | provider-reported usage, summed over the step's assistant messages |
+| `steps.chars`, `toolMs`, `calls`, `retries` | tool result text length, tool wall time, tool calls, `llm/retry*` count |
+| `steps.model` | index into `models[]` |
+
+The ledger carries tokens only. Money is the client's job: the same ledger is re-priced by the
+selected table, so switching models never re-reads the log.
 
 ## prices.json
 
@@ -50,7 +85,8 @@ Single source of truth for money. The client embeds no price list.
 | `models[].label` | `{ zh, en }`, optional | display name; falls back to `id` |
 | `models[].tiers[]` | array | at least one entry; every tier carries `id` and `prices` |
 | `models[].tiers[].prices` | object | `input`, `cacheRead`, `cacheWrite`, `output`: non-negative finite numbers, CNY per million tokens |
-| `models[].writeTiers[]` | array, optional | `{ id, label?, cacheWrite }`; overrides `tiers[].prices.cacheWrite` |
+| `models[].writeTiers[]` | array, optional | `{ id, label?, cacheWrite, ttlMinutes? }`; overrides `tiers[].prices.cacheWrite`; `ttlMinutes` is the lifetime that write price buys |
+| `models[].cache` | object, optional | `{ ttlMinutes }` (non-negative number or `null`) — how long the provider keeps this model's prompt cache; the insight cards price pauses against it. `null` means "no expiry modelled" |
 | `models[].peak` | object, optional | `{ timezone, weekdaysOnly, windows: [[start, end], …] }` |
 
 `peak` requires a tier with `id === 'peak'` (the off-peak tier is the one named `offpeak`,
@@ -74,11 +110,13 @@ ctx.slots.register({
   order: 50,
   locale: 'cost-view',
   label: () => t('view.cost'),
+  inject: (sessionId) => ({ costSessionId: String(sessionId) }),
 }, CostView)
 ```
 
-Base Conversation View props used: `t` (bound translator) and `useProjection`. The view reads
-two host projections and nothing else:
+Base Conversation View props used: `t` (bound translator), `useProjection`, and `costSessionId`
+(the slot's own binding key, handed in through `inject`). The view reads two host projections
+and nothing else for the bill:
 
 | projection | fields read |
 |---|---|
@@ -111,9 +149,65 @@ never changes any arithmetic.
 - Price table: each model × tier row renders `prices.json` as-is — unit prices, `writeTiers` as
   `5m / 1h`, and the read discount `input / cacheRead`; the row matching the selected model and
   tier is tinted. Labels use `label[lang]` when present, else the id.
+
+### Insight arithmetic
+
+The insight cards are computed from the ledger, never from the projection, and are priced with
+the same resolved table as the cards above. Let `P_i = miss_i + read_i + write_i`, `O_i` the
+step's output, and `delta = input − cacheRead` (money per rebuilt million tokens; `null` when
+the table prices a miss no dearer than a hit, which switches the money columns off).
+
+- **New material:** `G_0 = P_0`; `G_i = max(0, P_i − P_{i−1} − O_{i−1})`, capped at `P_i`. This
+  is what the step added; everything else it re-read could have been a hit.
+- **Avoidable rebuild:** `A_i = max(0, miss_i − G_i)`. Step 0 is never avoidable — nothing could
+  have been cached yet — so it is excluded from the regret instead of inflating it.
+- **Regret:** `Σ A_i × delta / 1e6`, split by cause: `pause` when the gap exceeded the model's
+  cache TTL (`models[].cache.ttlMinutes`, else the selected write tier's, else 60), `break`
+  otherwise (a short gap whose prefix still missed: tool schema, cwd, timestamp, edited history,
+  compaction rewrite).
+- **Gap ledger:** four gap buckets (`< 30 s`, `30 s – 5 min`, `5 – 30 min`, `> 30 min`) over
+  every step's start-to-previous-end gap; the row's ¥ is that bucket's avoidable rebuilds × delta,
+  regardless of cause (a short gap that rebuilt a prefix is still a row). The TTL select re-splits
+  pause vs break and re-prices the summary line; **Never** (`null`) makes every pause free by
+  construction.
+- **Ceiling:** `Σ miss_i × delta / 1e6` over every step, including step 0 — what the prompt side
+  would have cost if every miss had been a hit. The gap between regret and ceiling is the part
+  no cache could have saved (new material, output-heavy steps).
+- **Pause loss:** `Σ A_i` over gaps longer than the chosen TTL × delta / 1e6, with the count.
+  `Never` (`null`) is ¥0, not "unknown": a cache that does not expire cannot lose a pause.
+- **Top leaks:** the five largest `A_i` (excluding step 0), each with turn, step, clock time, gap,
+  miss tokens and cause.
+- **Profile:** `F = P_0` (fixed prefix), `g = median(G_i, i ≥ 1)`, `α = ln(P_last / P_0) / ln(n)`,
+  tool schema size and tool count from the request header, mean tool-result characters per step,
+  calls per step, retries per step, and the compaction count with shadowed tokens.
 - Display: ¥ above 1000 → integer with thousands separators, ≥1 → two decimals, ≥0.01 →
   three, ≥0.0001 → four, else two significant digits. Tokens: `517 / 12.2K / 517K / 1.20M`.
   Percentages: one decimal below 10%, none above.
+
+### What-if arithmetic
+
+The lab re-prices the same ledger; the recorded bill stays the projection's number, never the
+ledger's, so a truncated ledger cannot move the anchor.
+
+- **Capped step:** when `P_i ≤ cap` the step is unchanged; otherwise
+  `keptRead = min(read_i, floor(read_i × cap / P_i))` and
+  `miss = min(miss_i + write_i, cap − keptRead)`, `write = 0`. The step keeps its recorded
+  hit/miss ratio; a cap of `null` means no cap.
+- **Scenario bill:** `Σ (capped step under the scenario table) + Σ out_i × p_out`, compared with
+  `bill = recorded total`. `tableDelta`, `capDelta` and `ttlCost` are computed independently and
+  summed: `scenario = bill + tableDelta + capDelta + ttlCost`.
+- **TTL shift:** with `from` and `to` lifetimes, only steps whose gap lands in `(min, max]` and
+  whose `A_i > 0` move: lengthening adds their `A_i` to `saved`, shortening adds them to `extra`.
+  `from = null` (never → N) puts every `gap > to` in `extra`; `to = null` (N → never) puts every
+  `gap > from` in `saved`. `cost = (extra − saved) × delta / 1e6`, positive meaning dearer.
+- **Scorecard:** `perStep = bill / steps`, `perTurn = bill / turns`, `stepsPerTurn = steps / turns`,
+  `promptPerStep = Σ P_i / count`, `missConcentration = miss carried by the top 5% of steps
+  (ranked by `miss_i`, at least one) ÷ Σ miss_i`, `churnPer100 = 100 × breaks / count` where
+  `breaks` counts steps with `A_i > 0` whose gap is not a pause under the chosen TTL,
+  `pauseShare = pause regret tokens ÷ regret tokens`, `outputShare = Σ out_i × p_out ÷ bill`.
+  Task grid: `perTurn × turns ÷ success` for `turns ∈ {4, 8, 16}` and `success ∈ {1, 0.9, 0.75}`.
+- **Report:** seven `##` sections — Bill, Cache waste, Gap ledger, Scenario, Scorecard, Caveats
+  (plus the `# Cost report — <id>` title). Values are the same ones the cards render.
 
 ## States
 
@@ -122,7 +216,9 @@ never changes any arithmetic.
 | `loading` | first fetch in flight |
 | `error` | fetch failed or `ok !== true`; shows the message and a retry button |
 | `empty` | the table loaded, but the session has no `tokenUsage` projection or the total is `null` |
-| `ready` | toolbar + four cards + bucket table with donut + compare table + price table + notes + footer |
+| `ready` | toolbar + four cards + bucket table with donut + compare table + insight cards (when the ledger loaded) + price table + notes + footer |
+| `ledger loading` | the bill renders immediately; the insight area shows one note until the ledger arrives, so a slow log never blocks the ¥ figures |
+| `ledger error` | the bill is untouched; the insight area shows a dashed card with the route's message. A missing ledger (new session, another machine) is this state, not an empty bill |
 
 ## Not in this contract
 

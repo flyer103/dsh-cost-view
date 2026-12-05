@@ -2,7 +2,9 @@
 
 给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Web GUI 加一个
 **成本**页签：把当前会话的四个 token 桶乘上一张你自己维护的价目表，再用同一份 token 换别的
-价目表重算一遍——「哪个模型便宜」于是变成一次减法，而不是一场争论。
+价目表重算一遍——「哪个模型便宜」于是变成一次减法，而不是一场争论。账单下面再答一个更尖的
+问题：**这笔钱里哪一部分买了空气？**——缓存浪费按「TTL 过期」与「前缀变化」拆开、最贵的
+五次未命中、以及背后的 harness 画像。
 
 [English](README.md) | 中文
 
@@ -19,14 +21,14 @@ dsh plugin --profile desktop add @flyer103/dsh-cost-view
 
 # GitHub：默认分支，或固定到 tag
 dsh plugin --profile desktop add github:flyer103/dsh-cost-view
-dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.1.1
+dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.3.0
 
 # 本地路径（记录为 link: 依赖）
 cd /path/to/dsh-cost-view
 dsh plugin --profile desktop add "$(pwd)"
 
 # 用 npm pack 打出的 tarball
-dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.1.1.tgz
+dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.3.0.tgz
 ```
 
 `--profile` 用你实际运行的那个：Desktop 应用用 `desktop`，自己起的 web 进程用 `web` 或你的
@@ -58,7 +60,41 @@ node scripts/install.mjs --profile desktop --dry-run  # 只打印计划
   Asia/Shanghai）自动命中，也可以手动钉死某一档。
 - **缓存写入分档**：Kimi 的 5m / 1h 写入价只影响「缓存写入」这一行，看长 TTL 值不值，不用
   重跑任何东西。
+- **反事实实验台**：拿同一段轨迹，换一张价目表、换一个缓存寿命、或加一个上下文上限，
+  直接给出相对实测账单的 ¥ 差值。
+- **记分卡**：把工作量归一化成可比的几个数（每一步多少钱、每一轮多少钱、每轮多少步、
+  每步上下文、未命中集中度、前缀中断频率），并给出「每完成一个任务多少钱」的网格
+  （4 / 8 / 16 轮 × 100% / 90% / 75% 成功率），换 harness 对比时不用再争总量。
+- **报告导出**：一个 Markdown 文件，含账单、浪费、间隔账本、反事实场景与记分卡。
 - **改价不用重新构建**：`prices.json` 由 host 侧实时读取，改完点一下「刷新」。
+
+### 洞察卡
+
+下面这些卡读会话日志（走 `GET /cost-view/api/ledger`），只对日志能证明的东西计价。日志不在
+本机时，这一块会明说，账单不受影响。
+
+- **缓存浪费**：本可以被命中、却按未命中重发的 prompt token 折成钱。某一步的「新增内容」是它
+  的 prompt 减去上一步的 prompt 与输出；超出这部分的未命中才算浪费。按原因拆两半：**TTL
+  过期**（停顿超过了缓存寿命）与**前缀变化**（间隔很短仍然未命中——工具 schema、cwd、时间戳、
+  历史被改、压缩重写）。
+- **间隔账本**：每一次「上一步结束 → 这一步开始」的间隔，按 `< 30 秒`、`30 秒–5 分`、
+  `5–30 分`、`> 30 分` 四桶统计，并给出该桶重建的 token 与金额（不分原因）。命中率 99% 的
+  会话，浪费也可能几乎全落在「不到 30 秒」这一桶——那是前缀在变，不是人在发呆；这张表就是
+  用来区分两者的。上面的 TTL 下拉（5 分钟 / 15 分钟 / 1 小时 / 不过期）只重新划分「停顿 vs
+  前缀变化」并重算汇总行。
+- **最贵的几次未命中**：浪费金额最大的五个步骤，带轮次、步号、时钟时间、之前的间隔、未命中
+  token 与原因标签。要动手改的时候，看这张表，不看去敏的百分比。
+- **效率画像**：首步 prompt 规模 `F`、每步增长中位数 `g`、上下文指数 `α`、工具 schema 字节数、
+  每步工具结果字符数、每步工具调用与重试次数、压缩次数与被折叠的 token。这是账单背后的
+  harness 指纹。
+- **反事实实验台**：`实测` 一列是 provider 自己报的账；`场景` 一列是把同一份 ledger 重新
+  计价后的结果，三个杠杆互相独立：换价目表（精确）、换缓存寿命（只改动跨过两个寿命之间的
+  那些间隔）、加上下文上限（把每一步的 prompt 截到 N token——这是**计费下限**，不是行为
+  预测：真的加上限会改变 agent 下一步做什么）。Δ 一列回答的就是「如果当时……会花多少」。
+- **记分卡**：把 workload 的形状归一化，好让两个 harness 可比：$/步、$/轮、每轮步数、
+  每步上下文、每步增长、未命中集中度（最贵的 5% 步承载了多大比例的未命中）、每 100 步的
+  前缀中断次数、停顿在浪费中的占比、输出在账单中的占比，以及「每完成一个任务多少钱」的
+  网格（`每轮成本 × 轮数 ÷ 成功率`）。成功率是输入，不是假设：失败重试已经含在成功率里。
 
 ## 档位
 
@@ -77,11 +113,13 @@ node scripts/install.mjs --profile desktop --dry-run  # 只打印计划
 
 ## 它不做什么
 
-- **没有逐轮 / 逐段拆分**：所有数字都是整个会话的；DSH 的 projection 本身没有按轮分组的账。
+- **没有逐轮拆分账单**：金额卡都是整个会话的，DSH 的 projection 本身没有按轮分组的账。
+  洞察卡另读会话日志里的逐步时间戳，来源不同，界面上也标明了。
 - **不处理混用模型**：一个会话里用过多个模型时，只会按当前选中的价目表统一定价。
 - **不算订阅制**：按配额窗口计费的套餐没有「每 token 多少钱」这个概念。
-- **没有预算门限、没有 TTL 自动选档**：要在请求发出前拦截，必须落在 provider 中间件里，
-  插件够不到。详见 [docs/DESIGN.md](docs/DESIGN.md)。
+- **没有预算门限、没有保活、没有 TTL 自动选档**：这些都会改变「发出去什么」，必须落在
+  provider 中间件里，插件够不到。插件能做的——给轨迹定价、归因浪费、回放一个反事实 TTL——
+  都在洞察卡里。详见 [docs/DESIGN.md](docs/DESIGN.md)。
 
 ## 改价目
 
@@ -102,28 +140,44 @@ node scripts/install.mjs --profile desktop --dry-run  # 只打印计划
         "weekdaysOnly": true,
         "windows": [["09:00", "12:00"], ["14:00", "18:00"]]
       },
+      "cache": { "ttlMinutes": 60 },
       "tiers": [
         { "id": "offpeak", "prices": { "input": 1, "cacheRead": 0.02, "cacheWrite": 1, "output": 4 } },
         { "id": "peak",    "prices": { "input": 2, "cacheRead": 0.04, "cacheWrite": 2, "output": 8 } }
+      ]
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "tiers": [
+        { "id": "standard", "prices": { "input": 13, "cacheRead": 1.3, "cacheWrite": 13, "output": 68 } }
+      ],
+      "writeTiers": [
+        { "id": "5m", "cacheWrite": 13, "ttlMinutes": 5 },
+        { "id": "1h", "cacheWrite": 26, "ttlMinutes": 60 }
       ]
     }
   ]
 }
 ```
 
+`cache.ttlMinutes` 是这个模型 prompt 缓存能活多久（DeepSeek 官方没有 TTL 旋钮、几小时后自动
+清空，这里保守按 60 分钟建模）；`writeTiers[].ttlMinutes` 是某一档写入价买到的寿命。两者都可
+省略：洞察卡优先取模型值，其次取当前写入档，最后回退到 1 小时。
+
 ## 当前状态
 
 | 级别 | 已验证内容 |
 |---|---|
-| L1 单元 / 契约 | `npm test` 29 项（client 18 + host 11）：价目校验、成本算术、档位与高峰判定、写入档覆盖、槽注册、bundle 标识、环形图几何、条形比例、token 求和、金额格式化、双语标签、价目记忆 |
-| L2 host | `npm run check`；host 侧只是一条 `webServer` 路由，无状态 |
-| L3 端到端 | **2026-12-05 已实测**：DSH `0.2.2-rc.5` 桌面版（`desktop` profile，深色主题、英文界面）按 `Cmd+R` 后，**成本**页签用真实的 `tokenUsage` / `sessionStats` 渲染出四张卡、环形图、分桶表、同用量对照与价目表；用原生下拉把价目切到 Kimi-K3.1-Pro 后，同一会话重算为 ¥129.28，并出现写入档下拉。仍未被点过：缓存写入 `1h` 档（本次 cacheWrite=0）与手动切 `Peak` |
+| L1 单元 / 契约 | `npm test` 54 项（client 36 + host 18）：价目校验（含 `cache.ttlMinutes` 与 `writeTiers[].ttlMinutes`）、成本算术、档位与高峰判定、写入档覆盖、槽注册、bundle 标识、环形图几何、条形比例、token 求和、金额格式化、双语标签、价目记忆；洞察算术（新增量、可避免重读、间隔分桶、regret 归因、5m/60m/不过期下的停损、top leaks、画像、TTL 优先级）；反事实算术（截断后重算、TTL 区间双向移动与 `never`、换模型、Δ 符号）、记分卡（每步/每轮、未命中集中度、中断频率、任务网格）与导出报告的段落；ledger 路由的 id 校验 / 错误码 |
+| L2 host | `npm run check`；两条路由都是普通 `webServer` 注册——价目无状态，ledger 按 `mtime` + size 缓存解析结果 |
+| L3 端到端 | **2026-12-05 已实测**：DSH `0.2.2-rc.5` 桌面版（`desktop` profile，深色主题、英文界面）按 `Cmd+R` 后，**成本**页签用真实的 `tokenUsage` / `sessionStats` 渲染出四张卡、环形图、分桶表、同用量对照与价目表；用原生下拉把价目切到 Kimi-K3.1-Pro 后，同一会话重算为 ¥129.28，并出现写入档下拉；写坏 `prices.json` 会显示错误卡而不是 ¥0。**洞察卡在 host 完整重启后已在应用内渲染**：同一页签显示「可避免的重建」（¥0.647，占账单 9%，上限 ¥1.32）、「间隔账本」（假设 `1 h`）、「最贵的几次未命中」与「效率画像」，数字与 `curl /cost-view/api/ledger` 对同一会话的结果一致（24 轮 / 890 步 / 未命中 1.36M / 命中 138M）。**反事实实验台与记分卡 2026-12-05 已实测**：同一页签里 `实测` ¥7.47、`场景 · 1 h` Δ ¥0（25 轮 / 943 步）；用键盘焦点把 `上下文上限` 填成 `120000`（此窗口位置下点击只到页签、到不了卡片里的表单控件）后，场景实时重算为 ¥6.30、Δ −¥1.34，每步 ¥0.0078 → ¥0.0064，每轮 ¥0.306 → ¥0.252；点「导出报告」下载 `cost-report-session-cf543.md`（2 KB），账单、浪费、间隔账本、场景与记分卡各段与页面一致；记分卡渲染出 8 个指标和 3 × 3 的任务网格（4 轮 ¥1.18 / ¥1.31 / ¥1.57，对应 100% / 90% / 75%）。仍未被点过：卡片里的模型与 TTL 原生下拉（与页首下拉同样的系统弹层限制，接线由单测覆盖；页首下拉在更早一轮里曾被成功切换）、缓存写入 `1h` 档（本次 cacheWrite=0）与手动切 `Peak` |
 
 ## 仓库结构
 
 | 路径 | 作用 |
 |---|---|
-| `lib/index.js` | host 半侧：`GET /cost-view/api/prices` + `prices.json` 校验 |
+| `lib/index.js` | host 半侧：`GET /cost-view/api/prices`、`GET /cost-view/api/ledger` + `prices.json` 校验 |
+| `lib/ledger.js` | host 半侧：zstd 分帧读取 + 会话日志解析（列式、带缓存） |
 | `lib/client.js` | client 半侧：手写 ModuleLoader bundle，即那个 `conversation.view` 页签 |
 | `prices.json` | 价目表（唯一来源） |
 | `tests/host.test.mjs`、`tests/client.test.mjs` | `node --test`；client 套件用桩 React / fetch 加载真实 bundle |

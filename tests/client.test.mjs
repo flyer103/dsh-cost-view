@@ -264,3 +264,368 @@ test('bilingual labels follow the locale the shell bound', () => {
   assert.equal(pickLabel(undefined, () => 'Cost', 'fallback'), 'fallback')
   assert.equal(exports.__internals.modelLabel({ id: 'm', label: { en: 'Model M' } }, () => 'Cost'), 'Model M')
 })
+
+// --- insight layer: regret, pauses, leaks, profile -------------------------
+
+function ledgerFixture() {
+  return {
+    version: 1,
+    session: { id: 'session-00000000-0000-0000-0000-000000000001', turns: 2, steps: 4 },
+    models: [{ provider: 'deepseek-official', model: 'deepseek-flash', toolBytes: 3200, toolCount: 1 }],
+    compactions: { count: 1, prunes: 0, shadowedTokens: 5000, miss: 0, read: 0, write: 0, out: 0 },
+    steps: {
+      turn: [1, 1, 2, 2],
+      step: [1, 2, 1, 2],
+      start: [1000000, 1010000, 1460000, 1472000],
+      end: [1008000, 1015000, 1465000, 1474000],
+      miss: [1000, 200, 1500, 900],
+      read: [0, 1800, 1500, 2200],
+      write: [0, 0, 0, 0],
+      out: [100, 100, 100, 100],
+      chars: [0, 500, 0, 0],
+      toolMs: [0, 900, 0, 0],
+      calls: [0, 1, 0, 0],
+      retries: [0, 0, 1, 0],
+      model: [0, 0, 0, 0],
+    },
+  }
+}
+
+const FLASH_PRICES = { input: 1, cacheRead: 0.02, cacheWrite: 1, output: 4 }
+
+test('growth is the part of the prompt no cache could have held', () => {
+  const { exports } = loadBundle()
+  const steps = ledgerFixture().steps
+  assert.equal(exports.__internals.growthAt(steps, 0), 1000)
+  assert.equal(exports.__internals.growthAt(steps, 1), 900)
+  assert.equal(exports.__internals.growthAt(steps, 2), 900)
+  // Step 3 is the same size as its predecessor: nothing new arrived, so a miss
+  // there cannot be explained by the workload.
+  assert.equal(exports.__internals.growthAt(steps, 3), 0)
+})
+
+test('avoidable misses exclude what the workload itself added', () => {
+  const { exports } = loadBundle()
+  const steps = ledgerFixture().steps
+  assert.equal(exports.__internals.avoidableAt(steps, 0), 0)
+  assert.equal(exports.__internals.avoidableAt(steps, 1), 0)
+  assert.equal(exports.__internals.avoidableAt(steps, 2), 600)
+  assert.equal(exports.__internals.avoidableAt(steps, 3), 900)
+})
+
+test('a gap is measured start-to-previous-end and bucketed', () => {
+  const { exports } = loadBundle()
+  const steps = ledgerFixture().steps
+  assert.equal(exports.__internals.gapAt(steps, 0), null)
+  assert.equal(exports.__internals.gapAt(steps, 1), 2)
+  assert.equal(exports.__internals.gapAt(steps, 2), 445)
+  assert.equal(exports.__internals.gapBucketOf(2), 'lt30s')
+  assert.equal(exports.__internals.gapBucketOf(445), 'to30m')
+  assert.equal(exports.__internals.gapBucketOf(null), null)
+})
+
+test('a pause inside the TTL is not blamed on the TTL', () => {
+  const { exports } = loadBundle()
+  const ledger = ledgerFixture()
+  const short = exports.__internals.insightOf(ledger, FLASH_PRICES, 5)
+  assert.equal(short.reasons.pause.tokens, 600)
+  assert.equal(short.reasons.break.tokens, 900)
+  assert.equal(short.regretTokens, 1500)
+  assert.ok(Math.abs(short.regretCost - 1500 * 0.98 / 1e6) < 1e-12)
+  const long = exports.__internals.insightOf(ledger, FLASH_PRICES, 60)
+  assert.equal(long.reasons.pause.tokens, 0)
+  assert.equal(long.reasons.break.tokens, 1500)
+  const forever = exports.__internals.insightOf(ledger, FLASH_PRICES, null)
+  assert.equal(forever.reasons.pause.tokens, 0)
+  assert.equal(forever.regretTokens, long.regretTokens)
+})
+
+test('the first step can never be a regret: nothing could have been cached', () => {
+  const { exports } = loadBundle()
+  const ledger = ledgerFixture()
+  ledger.steps.miss[0] = 5000
+  const insight = exports.__internals.insightOf(ledger, FLASH_PRICES, 60)
+  // Step 0 carries all of its prompt as new material, so it never leaks; the
+  // later steps are unchanged by how big the cold start was.
+  assert.equal(exports.__internals.avoidableAt(ledger.steps, 0), 0)
+  assert.equal(insight.reasons.break.tokens + insight.reasons.pause.tokens, insight.regretTokens)
+  assert.ok(exports.__internals.topLeaks(ledger, FLASH_PRICES, 60, 5).every((row) => row.index > 0))
+})
+
+test('the pause ledger prices only the gaps a TTL would have lost', () => {
+  const { exports } = loadBundle()
+  const ledger = ledgerFixture()
+  const short = exports.__internals.pauseLoss(ledger, 5, 0.98)
+  assert.equal(short.count, 1)
+  assert.equal(short.tokens, 600)
+  assert.ok(Math.abs(short.cost - 600 * 0.98 / 1e6) < 1e-12)
+  assert.deepEqual(exports.__internals.pauseLoss(ledger, null, 0.98), { count: 0, tokens: 0, cost: 0 })
+  assert.deepEqual(exports.__internals.pauseLoss(ledger, 60, 0.98), { count: 0, tokens: 0, cost: 0 })
+})
+
+test('leaks rank the avoidable rebuilds and skip the cold start', () => {
+  const { exports } = loadBundle()
+  const rows = exports.__internals.topLeaks(ledgerFixture(), FLASH_PRICES, 60, 5)
+  assert.deepEqual(rows.map((row) => row.index), [3, 2])
+  assert.deepEqual(rows.map((row) => row.reason), ['break', 'break'])
+  assert.equal(rows[0].gap, 7)
+  assert.equal(rows[0].cost, 900 * 0.98 / 1e6)
+  assert.equal(exports.__internals.topLeaks(ledgerFixture(), { input: 1, cacheRead: 1 }, 60, 5).length, 0)
+})
+
+test('the profile reads the harness knobs off the ledger', () => {
+  const { exports } = loadBundle()
+  const profile = exports.__internals.profileOf(ledgerFixture())
+  assert.equal(profile.first, 1000)
+  assert.equal(profile.growth, 900)
+  assert.equal(profile.toolCount, 1)
+  assert.equal(profile.toolBytes, 3200)
+  assert.equal(profile.calls, 0.25)
+  assert.equal(profile.retries, 0.25)
+  assert.equal(profile.compactions.count, 1)
+  assert.ok(Math.abs(profile.alpha - Math.log(3100 / 1000) / Math.log(4)) < 1e-12)
+})
+
+test('a model TTL wins over the write tier, which wins over an hour', () => {
+  const { exports } = loadBundle()
+  const cacheTtlMinutes = exports.__internals.cacheTtlMinutes
+  assert.equal(cacheTtlMinutes({ cache: { ttlMinutes: 30 } }, { writeTier: { ttlMinutes: 5 } }), 30)
+  assert.equal(cacheTtlMinutes({}, { writeTier: { ttlMinutes: 5 } }), 5)
+  assert.equal(cacheTtlMinutes({}, { writeTier: null }), 60)
+  assert.equal(cacheTtlMinutes(null, null), 60)
+  assert.equal(exports.__internals.ttlIdOf(5), '5')
+  assert.equal(exports.__internals.ttlIdOf(45), '60')
+  assert.equal(exports.__internals.ttlIdOf(null), 'never')
+})
+
+test('placeholders are filled and unknown ones survive', () => {
+  const { exports } = loadBundle()
+  const fill = exports.__internals.fill
+  assert.equal(fill('at {ttl}, {count} pauses', { ttl: '5 min', count: 3 }), 'at 5 min, 3 pauses')
+  assert.equal(fill('{missing}', {}), '{missing}')
+})
+
+function findNode(node, type) {
+  if (node === null || typeof node !== 'object') return null
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findNode(child, type)
+      if (found !== null) return found
+    }
+    return null
+  }
+  if (node.type === type) return node
+  const kids = node.children === undefined
+    ? (node.props === undefined ? null : node.props.children)
+    : node.children
+  return findNode(kids, type)
+}
+
+test('the insight cards render one subtree each', () => {
+  const { exports } = loadBundle()
+  const t = (key) => key
+  const ledger = ledgerFixture()
+  const insight = exports.__internals.insightOf(ledger, FLASH_PRICES, 5)
+  const regret = exports.__internals.RegretCard({ t, insight, bill: 1 })
+  assert.equal(regret.type, 'section')
+  const pause = exports.__internals.PauseCard({
+    t,
+    insight,
+    pause: exports.__internals.pauseLoss(ledger, 5, insight.delta),
+    bill: 1,
+    ttlId: '5',
+    onTtl: () => {},
+  })
+  assert.ok(JSON.stringify(pause).includes('pause.summary'))
+  const atHour = exports.__internals.PauseCard({
+    t,
+    insight,
+    pause: exports.__internals.pauseLoss(ledger, 60, insight.delta),
+    bill: 1,
+    ttlId: '60',
+    onTtl: () => {},
+  })
+  const select = findNode(atHour, 'select')
+  assert.equal(select.props.value, '60')
+  assert.equal(findNode(pause, 'select').props.value, '5')
+  const chosen = []
+  const wired = exports.__internals.PauseCard({
+    t,
+    insight,
+    pause: exports.__internals.pauseLoss(ledger, 5, insight.delta),
+    bill: 1,
+    ttlId: '5',
+    onTtl: (value) => chosen.push(value),
+  })
+  findNode(wired, 'select').props.onChange({ target: { value: 'never' } })
+  assert.deepEqual(chosen, ['never'])
+  assert.notEqual(JSON.stringify(pause), JSON.stringify(atHour))
+
+  const leaks = exports.__internals.LeaksCard({ t, rows: exports.__internals.topLeaks(ledger, FLASH_PRICES, 5, 5) })
+  assert.ok(JSON.stringify(leaks).includes('reason.break'))
+  const profile = exports.__internals.ProfileCard({ t, profile: exports.__internals.profileOf(ledger) })
+  assert.equal(profile.type, 'section')
+  assert.equal(exports.__internals.ProfileCard({ t, profile: null }), null)
+})
+
+
+test('repricing the ledger matches a hand sum and the cap only lowers it', () => {
+  const { exports } = loadBundle()
+  const I = exports.__internals
+  const ledger = ledgerFixture()
+  const full = I.ledgerCost(ledger, FLASH_PRICES, null)
+  assert.ok(Math.abs(full.total - 0.00531) < 1e-12)
+  const capped = I.ledgerCost(ledger, FLASH_PRICES, 1000)
+  assert.ok(capped.total < full.total)
+  assert.ok(capped.total > 0)
+  const loose = I.ledgerCost(ledger, FLASH_PRICES, 100000)
+  assert.ok(Math.abs(loose.total - full.total) < 1e-12)
+  assert.equal(I.ledgerCost(null, FLASH_PRICES, null), null)
+  assert.equal(I.ledgerCost(ledger, null, null), null)
+})
+
+test('a TTL change bills only the gaps between the two lifetimes', () => {
+  const { exports } = loadBundle()
+  const I = exports.__internals
+  const ledger = ledgerFixture()
+  const widen = I.ttlShift(ledger, 5, 60, 0.98)
+  assert.equal(widen.saved, 600)
+  assert.equal(widen.extra, 0)
+  assert.ok(widen.cost < 0)
+  const narrow = I.ttlShift(ledger, 60, 5, 0.98)
+  assert.equal(narrow.extra, 600)
+  assert.equal(narrow.saved, 0)
+  assert.ok(narrow.cost > 0)
+  const forever = I.ttlShift(ledger, 5, null, 0.98)
+  assert.equal(forever.saved, 600)
+  const fromNever = I.ttlShift(ledger, null, 5, 0.98)
+  assert.equal(fromNever.extra, 600)
+  assert.equal(I.ttlShift(ledger, 5, 5, 0.98).cost, 0)
+  assert.equal(I.ttlShift(ledger, 5, 60, null).cost, null)
+})
+
+test('the scenario is anchored on the recorded bill, not recomputed from scratch', () => {
+  const { exports } = loadBundle()
+  const I = exports.__internals
+  const ledger = ledgerFixture()
+  const same = I.whatIfOf(ledger, FLASH_PRICES, FLASH_PRICES, { bill: 1, ttlMinutes: 5, baseTtlMinutes: 5 })
+  assert.equal(same.totalDelta, 0)
+  assert.equal(same.bill, 1)
+  const dear = I.whatIfOf(ledger, { input: 13, cacheRead: 1.3, cacheWrite: 13, output: 68 }, FLASH_PRICES, {
+    bill: 1, steps: 4, turns: 2, ttlMinutes: 5, baseTtlMinutes: 5,
+  })
+  assert.ok(dear.totalDelta > 0)
+  assert.ok(dear.perTurn > dear.bill / 2 - 1e-12)
+  const capped = I.whatIfOf(ledger, FLASH_PRICES, FLASH_PRICES, {
+    bill: 1, steps: 4, turns: 2, capTokens: 500, ttlMinutes: 5, baseTtlMinutes: 5,
+  })
+  assert.ok(capped.capDelta < 0)
+  assert.ok(capped.totalDelta < 0)
+  const wider = I.whatIfOf(ledger, FLASH_PRICES, FLASH_PRICES, {
+    bill: 1, steps: 4, turns: 2, ttlMinutes: 60, baseTtlMinutes: 5,
+  })
+  assert.ok(wider.ttlCost < 0)
+  assert.ok(wider.totalDelta < 0)
+  assert.equal(I.whatIfOf(null, FLASH_PRICES, FLASH_PRICES, {}), null)
+})
+
+test('the scorecard normalises a workload without inventing task outcomes', () => {
+  const { exports } = loadBundle()
+  const I = exports.__internals
+  const score = I.scorecardOf(ledgerFixture(), FLASH_PRICES, { bill: 0.00531, steps: 4, turns: 2, ttlMinutes: 5 })
+  assert.equal(score.steps, 4)
+  assert.ok(Math.abs(score.perStep - 0.00531 / 4) < 1e-12)
+  assert.ok(Math.abs(score.perTurn - 0.00531 / 2) < 1e-12)
+  assert.equal(score.stepsPerTurn, 2)
+  assert.equal(score.topSteps, 1)
+  assert.ok(score.missConcentration > 0 && score.missConcentration <= 1)
+  assert.equal(score.pauses, 1)
+  assert.equal(score.churnPer100, 25)
+  assert.ok(Math.abs(score.pauseShare - 0.4) < 1e-12)
+  assert.ok(score.outputShare > 0 && score.outputShare < 1)
+  assert.equal(I.scorecardOf(null, FLASH_PRICES, {}), null)
+})
+
+test('the exported report carries the bill, the waste, the scenario and the scorecard', () => {
+  const { exports } = loadBundle()
+  const I = exports.__internals
+  const ledger = ledgerFixture()
+  const insight = I.insightOf(ledger, FLASH_PRICES, 5)
+  const pause = I.pauseLoss(ledger, 5, insight.delta)
+  const whatIf = I.whatIfOf(ledger, FLASH_PRICES, FLASH_PRICES, { bill: 1, steps: 4, turns: 2, ttlMinutes: 5, baseTtlMinutes: 5 })
+  const score = I.scorecardOf(ledger, FLASH_PRICES, { bill: 1, steps: 4, turns: 2, ttlMinutes: 5 })
+  const text = I.buildReport({
+    meta: { sessionId: 'session-x', generatedAt: '2026-12-05T00:00:00Z', priceVersion: 'v1', modelLabel: 'Flash', tierLabel: 'off-peak' },
+    buckets: [{ label: 'miss', tokens: 1000, cost: 0.1, share: 0.2 }],
+    bill: { total: 1, prompt: 4000, steps: 4, turns: 2, perStep: 0.25, perTurn: 0.5 },
+    insight: insight,
+    pause: { ttlLabel: '5 min', cost: pause.cost, buckets: insight.buckets.map((bucket) => ({ ...bucket, label: bucket.id })) },
+    scenario: { label: 'Flash · TTL 1 h', bill: 0.9, totalDelta: -0.1, perStep: 0.225, perTurn: 0.45, regretCost: 0, pauseCost: 0 },
+    score: score,
+    tasks: [{ turns: 4, s1: 2, s09: 2.22, s075: 2.67 }],
+  })
+  assert.ok(text.startsWith('# Cost report — session-x'))
+  assert.ok(text.includes('## Bill'))
+  assert.ok(text.includes('## Cache waste'))
+  assert.ok(text.includes('## Gap ledger'))
+  assert.ok(text.includes('## Scenario — Flash · TTL 1 h'))
+  assert.ok(text.includes('| 4 | ¥2.00 | ¥2.22 | ¥2.67 |'))
+  assert.ok(text.includes('## Caveats'))
+  assert.equal(I.signedMoney(-0.5), '−¥0.500')
+  assert.equal(I.signedMoney(0), '¥0')
+})
+
+test('the what-if card wires its three knobs and the export button', () => {
+  const { exports } = loadBundle()
+  const I = exports.__internals
+  const ledger = ledgerFixture()
+  const whatIf = I.whatIfOf(ledger, FLASH_PRICES, FLASH_PRICES, { bill: 1, steps: 4, turns: 2, ttlMinutes: 5, baseTtlMinutes: 5 })
+  const t = (key) => key
+  const calls = []
+  const card = I.WhatIfCard({
+    t,
+    models: [{ id: 'flash', label: 'Flash' }, { id: 'kimi', label: 'Kimi' }],
+    selectedModelId: 'flash',
+    scenarioModelId: null,
+    onModel: (value) => calls.push(['model', value]),
+    onTtl: (value) => calls.push(['ttl', value]),
+    capText: '',
+    onCap: (value) => calls.push(['cap', value]),
+    whatIf,
+    bill: 1,
+    perStep: 0.25,
+    perTurn: 0.5,
+    regretCost: 0.1,
+    pauseCost: 0.02,
+    onExport: () => calls.push(['export']),
+  })
+  const selects = []
+  const collect = (node) => {
+    if (node === null || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(collect); return }
+    if (node.type === 'select') selects.push(node)
+    const kids = node.children === undefined ? (node.props === undefined ? null : node.props.children) : node.children
+    if (Array.isArray(kids)) kids.forEach(collect)
+  }
+  collect(card)
+  assert.equal(selects.length, 2)
+  selects[0].props.onChange({ target: { value: 'kimi' } })
+  selects[1].props.onChange({ target: { value: 'never' } })
+  findNode(card, 'button').props.onClick()
+  assert.deepEqual(calls, [['model', 'kimi'], ['ttl', 'never'], ['export']])
+  assert.equal(findNode(card, 'input').props.value, '')
+  assert.ok(JSON.stringify(card).includes('whatif.note'))
+})
+
+test('the scorecard card turns per-turn cost into a per-task table', () => {
+  const { exports } = loadBundle()
+  const I = exports.__internals
+  const score = I.scorecardOf(ledgerFixture(), FLASH_PRICES, { bill: 1, steps: 4, turns: 2, ttlMinutes: 5 })
+  const card = I.ScorecardCard({ t: (key) => key, score })
+  const text = JSON.stringify(card)
+  assert.ok(text.includes('score.taskTitle'))
+  assert.ok(text.includes('task-16'))
+  assert.ok(text.includes('score.taskNote'))
+  assert.equal(I.ScorecardCard({ t: (key) => key, score: null }), null)
+})
+

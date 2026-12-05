@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { inject, loadPrices, name, validatePrices } from '../lib/index.js'
+import { apply, inject, loadPrices, name, validatePrices } from '../lib/index.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const shippedPath = path.join(here, '..', 'prices.json')
@@ -86,3 +86,98 @@ test('an invalid JSON file names the parse failure', async () => {
     fs.rmSync(bad, { force: true })
   }
 })
+
+// --- the session-ledger route ---------------------------------------------
+
+function createHost() {
+  const routes = new Map()
+  const ctx = {
+    logger: { warn() {} },
+    webServer: {
+      register(route) {
+        routes.set(route.path, route.handler)
+      },
+    },
+  }
+  apply(ctx)
+  return routes
+}
+
+function callRoute(handler, url) {
+  return new Promise((resolve) => {
+    const res = {
+      statusCode: 0,
+      headers: {},
+      writeHead(status, headers) {
+        res.statusCode = status
+        res.headers = headers
+      },
+      end(body) {
+        resolve({ status: res.statusCode, headers: res.headers, body: JSON.parse(body) })
+      },
+    }
+    handler({ url }, res)
+  })
+}
+
+test('the host registers both read-only routes', () => {
+  const routes = createHost()
+  assert.deepEqual([...routes.keys()].sort(), ['/cost-view/api/ledger', '/cost-view/api/prices'])
+})
+
+test('the ledger route refuses anything that is not a session id', async () => {
+  const routes = createHost()
+  for (const url of ['/cost-view/api/ledger', '/cost-view/api/ledger?session=../../etc/passwd', '/cost-view/api/ledger?session=session-nope']) {
+    const answer = await callRoute(routes.get('/cost-view/api/ledger'), url)
+    assert.equal(answer.status, 200)
+    assert.equal(answer.body.ok, false)
+    assert.equal(answer.body.code, 'invalid-session')
+  }
+})
+
+test('a bare uuid is a session id too (subagent logs use one)', async () => {
+  const routes = createHost()
+  const answer = await callRoute(
+    routes.get('/cost-view/api/ledger'),
+    '/cost-view/api/ledger?session=00000000-0000-0000-0000-000000000000',
+  )
+  assert.equal(answer.body.ok, false)
+  assert.equal(answer.body.code, 'session-not-found')
+})
+
+test('an unknown session is a normal answer, not a failure', async () => {
+  const routes = createHost()
+  const answer = await callRoute(
+    routes.get('/cost-view/api/ledger'),
+    '/cost-view/api/ledger?session=session-00000000-0000-0000-0000-000000000000',
+  )
+  assert.equal(answer.status, 200)
+  assert.equal(answer.body.ok, false)
+  assert.equal(answer.body.code, 'session-not-found')
+  assert.ok(answer.body.message.length > 0)
+})
+
+test('the prices route still answers with the shipped table', async () => {
+  const routes = createHost()
+  const answer = await callRoute(routes.get('/cost-view/api/prices'), '/cost-view/api/prices')
+  assert.equal(answer.status, 200)
+  assert.equal(answer.body.ok, true)
+  assert.equal(answer.body.prices.version, shipped.version)
+})
+
+test('a cache TTL is optional but must be a number when present', () => {
+  const broken = clone(shipped)
+  broken.models[0].cache = { ttlMinutes: 'an hour' }
+  assert.match(validatePrices(broken).join(' '), /cache\.ttlMinutes/)
+  const nullTtl = clone(shipped)
+  nullTtl.models[0].cache = { ttlMinutes: null }
+  assert.deepEqual(validatePrices(nullTtl), [])
+})
+
+test('a write tier TTL must be a number when present', () => {
+  const broken = clone(shipped)
+  const kimi = broken.models.find((model) => model.id === 'kimi-k3.1-pro')
+  kimi.writeTiers[0].ttlMinutes = -5
+  assert.match(validatePrices(broken).join(' '), /writeTiers\[0\]\.ttlMinutes/)
+})
+

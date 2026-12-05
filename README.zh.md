@@ -21,14 +21,14 @@ dsh plugin --profile desktop add @flyer103/dsh-cost-view
 
 # GitHub：默认分支，或固定到 tag
 dsh plugin --profile desktop add github:flyer103/dsh-cost-view
-dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.3.0
+dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.3.1
 
 # 本地路径（记录为 link: 依赖）
 cd /path/to/dsh-cost-view
 dsh plugin --profile desktop add "$(pwd)"
 
 # 用 npm pack 打出的 tarball
-dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.3.0.tgz
+dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.3.1.tgz
 ```
 
 `--profile` 用你实际运行的那个：Desktop 应用用 `desktop`，自己起的 web 进程用 `web` 或你的

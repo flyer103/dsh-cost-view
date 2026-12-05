@@ -1,6 +1,6 @@
 {
   "name": "@flyer103/dsh-cost-view",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "DSH cost view: price the current session's token buckets with a model price table, and compare routes on the same usage without recomputing the trajectory.",
   "type": "module",
   "main": "lib/index.js",

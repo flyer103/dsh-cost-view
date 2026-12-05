@@ -1,4 +1,4 @@
-# Contract — dsh-cost-view (v0.3.0)
+# Contract — dsh-cost-view (v0.3.1)
 
 Two halves, two surfaces. The host half is a plain ESM Cordis plugin serving two read-only
 JSON routes; the client half is a browser ModuleLoader bundle that registers one Conversation

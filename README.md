@@ -22,14 +22,14 @@ dsh plugin --profile desktop add @flyer103/dsh-cost-view
 
 # GitHub, default branch or a pinned tag
 dsh plugin --profile desktop add github:flyer103/dsh-cost-view
-dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.3.0
+dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.3.1
 
 # local checkout (records a link: dependency)
 cd /path/to/dsh-cost-view
 dsh plugin --profile desktop add "$(pwd)"
 
 # tarball built with `npm pack`
-dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.3.0.tgz
+dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.3.1.tgz
 ```
 
 Use the profile you actually run: `desktop` for the Desktop app, `web` for a web profile.

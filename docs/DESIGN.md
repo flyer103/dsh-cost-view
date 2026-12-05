@@ -6,6 +6,8 @@ Answer one question inside the session it is about: **what did this session cost
 would the same tokens cost on another price table?** The numbers must agree with the token
 columns DSH already shows, and changing a price must not require a rebuild.
 
+The economics behind these choices — why hit rate is a second-order metric, why the bill scales with steps rather than turns, and how a counterfactual TTL is bounded — are written up in *Agent 的 token 账单* (Feishu, Chinese): https://my.feishu.cn/wiki/RDdawoysHiHajPk6EESc1Dvunad. Its §4.5 opens one real session alongside this tab, so a claim in the note can be checked against the receipt.
+
 ## Scope: L0 + L1
 
 This release is read-only: it prices what already happened, and it shows what could have been

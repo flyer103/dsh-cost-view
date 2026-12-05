@@ -164,6 +164,15 @@ node scripts/install.mjs --profile desktop --dry-run  # 只打印计划
 清空，这里保守按 60 分钟建模）；`writeTiers[].ttlMinutes` 是某一档写入价买到的寿命。两者都可
 省略：洞察卡优先取模型值，其次取当前写入档，最后回退到 1 小时。
 
+## 方法与本篇理论
+
+这里没有第二套记账：四个桶是 DSH 自己算的，价目表是唯一输入，每个派生数字都在
+[docs/CONTRACT.md](docs/CONTRACT.md#insight-arithmetic) 里有公式（`avoidable rebuild` = 本该由活缓存承接的未命中；`regret` = 这些 token 相对命中价的溢价；`ceiling` = 全命中时的账单；TTL 变化只移动落在两个寿命之间的停顿，因此不预测行为）。
+
+这些公式背后的「为什么」——命中率为什么是二阶指标、账单为什么随步数而不是轮数增长、5 分钟 TTL 对一次编码会话意味着什么、两个 harness 怎么比才不用吵架——写在《Agent 的 token 账单》：
+[理论篇（飞书）](https://my.feishu.cn/wiki/RDdawoysHiHajPk6EESc1Dvunad)。
+其中 §4.5 就用一个真实会话、开着这个页签逐项对账，文档与插件可以互读；文档的 234 会话语料是跨会话证据，这个页签是单会话收据。
+
 ## 当前状态
 
 | 级别 | 已验证内容 |

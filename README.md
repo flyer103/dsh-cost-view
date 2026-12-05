@@ -181,6 +181,23 @@ never as ¥0.
 is the lifetime a specific write price buys. Both are optional. The insight cards use the model
 value first, the selected write tier second, and an hour as the fallback.
 
+## Method and theory
+
+The numbers here are not a new accounting of usage: the four buckets are DSH's own, the price
+table is the only input, and every derived figure has a formula in
+[docs/CONTRACT.md](docs/CONTRACT.md#insight-arithmetic) (`avoidable rebuild` = a miss that a
+live cache would have served; `regret` = what those tokens cost above the cache-read price;
+`ceiling` = the bill if every miss had hit; a TTL change only moves the pauses that fall
+between the two lifetimes, so it cannot predict behaviour).
+
+The why behind those formulas — why hit rate is a second-order metric, why the bill scales with
+steps rather than turns, what a 5-minute TTL costs a coding session, and how to compare two
+harnesses without a benchmark — is written up in *Agent 的 token 账单*:
+[theory note (Feishu, Chinese)](https://my.feishu.cn/wiki/RDdawoysHiHajPk6EESc1Dvunad).
+Its §4.5 walks through one real session with this tab open, so the doc and the plugin can be
+read against each other; the doc's 234-session corpus is the cross-session evidence, this tab is
+the single-session receipt.
+
 ## Status
 
 | level | what is verified |

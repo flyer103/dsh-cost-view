@@ -8,6 +8,7 @@ cheaper" becomes a subtraction instead of an argument.
 English | [中文](README.zh.md)
 
 [![CI](https://github.com/flyer103/dsh-cost-view/actions/workflows/test.yml/badge.svg)](https://github.com/flyer103/dsh-cost-view/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/flyer103/dsh-cost-view)](https://github.com/flyer103/dsh-cost-view/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## Quick start

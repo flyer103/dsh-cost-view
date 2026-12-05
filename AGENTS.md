@@ -68,7 +68,7 @@ README bullets must not restate semantics that belong to CONTRACT/USAGE.
 
 ## Verification
 
-- L1: `npm test` must stay green (54 tests: 36 client, 18 host); every new pricing rule gets a
+- L1: `npm test` must stay green (55 tests: 36 client, 19 host); every new pricing rule gets a
   test that would fail if the rule were inverted. The what-if and scorecard arithmetic is pure
   client code over a synthetic ledger — cover cap truncation, both TTL directions, `never`, and
   the `$/task` grid there rather than in the GUI.

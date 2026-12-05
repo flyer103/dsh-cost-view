@@ -15,7 +15,7 @@ cheaper without changing the run.
 |---|---|---|
 | L0 | cost tab: price table + four ¥ buckets + per-step / per-turn / hit-rate cards + same-usage compare + footer | **shipped, L3 verified** |
 | L1 | per-step ledger from the session log: avoidable-rebuild regret, cause split (TTL pause vs prefix change), gap ledger with a counterfactual TTL selector, top leaks, harness efficiency profile | **shipped; in-app L3 verified 2026-12-05 after a host restart** |
-| L1+ | what-if lab (another price table / another cache lifetime / a context cap), harness scorecard with a $/delivered-task grid, Markdown report export | **shipped; 54 tests green; cap and export paths verified in-app 2026-12-05** |
+| L1+ | what-if lab (another price table / another cache lifetime / a context cap), harness scorecard with a $/delivered-task grid, Markdown report export | **shipped; 55 tests green; cap and export paths verified in-app 2026-12-05** |
 | L2 | budget gate, automatic TTL tier selection, pre-request interception | **out of reach for a plugin**: needs a provider middleware hook in DSH core |
 
 L1 reads the durable session log rather than adding a third projection, because the log is the

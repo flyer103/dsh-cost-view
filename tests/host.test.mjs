@@ -157,6 +157,24 @@ test('an unknown session is a normal answer, not a failure', async () => {
   assert.ok(answer.body.message.length > 0)
 })
 
+test('a machine with no session corpus answers the same way', async () => {
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = path.join(here, 'no-such-dsh-home')
+  try {
+    const routes = createHost()
+    const answer = await callRoute(
+      routes.get('/cost-view/api/ledger'),
+      '/cost-view/api/ledger?session=session-00000000-0000-0000-0000-000000000000',
+    )
+    assert.equal(answer.status, 200)
+    assert.equal(answer.body.ok, false)
+    assert.equal(answer.body.code, 'session-not-found')
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previous
+  }
+})
+
 test('the prices route still answers with the shipped table', async () => {
   const routes = createHost()
   const answer = await callRoute(routes.get('/cost-view/api/prices'), '/cost-view/api/prices')

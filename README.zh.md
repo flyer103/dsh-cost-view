@@ -8,16 +8,40 @@
 
 [![CI](https://github.com/flyer103/dsh-cost-view/actions/workflows/test.yml/badge.svg)](https://github.com/flyer103/dsh-cost-view/actions/workflows/test.yml)
 [![Release](https://img.shields.io/github/v/release/flyer103/dsh-cost-view)](https://github.com/flyer103/dsh-cost-view/releases)
+[![npm](https://img.shields.io/npm/v/@flyer103/dsh-cost-view)](https://www.npmjs.com/package/@flyer103/dsh-cost-view)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## 快速开始
 
 ```bash
-dsh plugin --profile desktop add "$(pwd)"   # 本地 checkout
-node scripts/install.mjs --profile desktop  # 或：幂等安装脚本，不会重启 DSH
+# npm（推荐）
+dsh plugin --profile desktop add @flyer103/dsh-cost-view
+
+# GitHub：默认分支，或固定到 tag
+dsh plugin --profile desktop add github:flyer103/dsh-cost-view
+dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.1.1
+
+# 本地路径（记录为 link: 依赖）
+cd /path/to/dsh-cost-view
+dsh plugin --profile desktop add "$(pwd)"
+
+# 用 npm pack 打出的 tarball
+dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.1.1.tgz
 ```
 
-重启 DSH，打开一个会话，在视图页签里选 **成本**（紧跟「统计」之后）。
+`--profile` 用你实际运行的那个：Desktop 应用用 `desktop`，自己起的 web 进程用 `web` 或你的
+profile 名。装进 `desktop` 时建议先退出 Desktop 应用（CLI 会等 profile 写锁），装完再打开；
+无论如何都要重启才生效。`add` 会自动把包追加进 profile 的 `dsh.profile.bundles`，**不需要**
+手工编辑 profile 的 `cordis.patch.yml`；重复执行是安全的。
+
+也可以从本地仓库跑安装脚本：
+
+```bash
+node scripts/install.mjs --profile desktop            # 幂等；不会重启 DSH
+node scripts/install.mjs --profile desktop --dry-run  # 只打印计划
+```
+
+然后**重启 DSH**，打开任意会话，在视图页签里选 **成本**（紧跟「统计」之后）。
 
 ## 它做什么
 

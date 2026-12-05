@@ -9,16 +9,41 @@ English | [中文](README.zh.md)
 
 [![CI](https://github.com/flyer103/dsh-cost-view/actions/workflows/test.yml/badge.svg)](https://github.com/flyer103/dsh-cost-view/actions/workflows/test.yml)
 [![Release](https://img.shields.io/github/v/release/flyer103/dsh-cost-view)](https://github.com/flyer103/dsh-cost-view/releases)
+[![npm](https://img.shields.io/npm/v/@flyer103/dsh-cost-view)](https://www.npmjs.com/package/@flyer103/dsh-cost-view)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## Quick start
 
 ```bash
-dsh plugin --profile desktop add "$(pwd)"   # from a local checkout
-node scripts/install.mjs --profile desktop  # or: idempotent helper, never restarts DSH
+# npm (recommended)
+dsh plugin --profile desktop add @flyer103/dsh-cost-view
+
+# GitHub, default branch or a pinned tag
+dsh plugin --profile desktop add github:flyer103/dsh-cost-view
+dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.1.1
+
+# local checkout (records a link: dependency)
+cd /path/to/dsh-cost-view
+dsh plugin --profile desktop add "$(pwd)"
+
+# tarball built with `npm pack`
+dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.1.1.tgz
 ```
 
-Then restart DSH, open a session, and pick **Cost** (「成本」) in the view tab row, right after
+Use the profile you actually run: `desktop` for the Desktop app, `web` for a web profile.
+Prefer quitting the Desktop app before installing into `desktop` (the CLI waits on the profile
+write lock) and reopen it afterwards; either way a restart is required. `add` also appends the
+bundle to the profile's `dsh.profile.bundles`; you do not edit the profile's `cordis.patch.yml`
+by hand. Re-running is safe.
+
+Alternatively, from a local checkout:
+
+```bash
+node scripts/install.mjs --profile desktop            # idempotent; never restarts DSH
+node scripts/install.mjs --profile desktop --dry-run  # show the plan only
+```
+
+Then **restart DSH**, open a session, and pick **Cost** (「成本」) in the view tab row, right after
 **Statistics**.
 
 ## What it does

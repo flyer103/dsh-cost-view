@@ -1,4 +1,4 @@
-# Contract — dsh-cost-view (v0.4.0)
+# Contract — dsh-cost-view (v0.4.1)
 
 Two halves, two surfaces. The host half is a plain ESM Cordis plugin serving two read-only
 JSON routes; the client half is a browser ModuleLoader bundle that registers one Conversation
@@ -156,7 +156,8 @@ never changes any arithmetic.
   `r* = −(I(in_A − in_B) + O(out_A − out_B)) / (I((hit_A − in_A) − (hit_B − in_B)))`. It is
   reported only when the sign of `C_A − C_B` differs at `r = 0` and `r = 1` and
   `0 < r* < 1`; `aCheaperAbove` is that sign at `r = 1`. The Compare row prints it as
-  "cheaper above / below {rate} hit", tinted when the session's own `r` is already past it.
+  "cheaper above / below {rate} hit", tinted when the session's own `r` is already past it. When
+  the sign does not flip, the row prints a muted "dearer at any hit rate" instead of nothing.
 - Mixed models: when the ledger lists more than one *distinct* model name, each step is priced at its own model
   (resolved at the selected tier, default write tier) instead of the selected table. Unknown
   models fall back to the selected prices and are flagged `未入表`. The card reports

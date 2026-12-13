@@ -79,7 +79,8 @@ Each row also carries a **break-even note**: the hit rate at which it would tie 
 row, holding the prompt and output counts fixed and moving only the miss/hit split. A row that
 says "cheaper above 88% hit" is not cheaper today — it becomes cheaper if your workload caches
 better than 88%. The note is tinted once your own hit rate is already past that line. Rows whose
-lines never cross inside 0–100% show no note.
+lines never cross inside 0–100% say so explicitly ("dearer at any hit rate"), so a silent row
+never reads as a missing feature.
 
 ### Price table
 

@@ -1,4 +1,4 @@
-# Contract — dsh-cost-view (v0.3.1)
+# Contract — dsh-cost-view (v0.4.0)
 
 Two halves, two surfaces. The host half is a plain ESM Cordis plugin serving two read-only
 JSON routes; the client half is a browser ModuleLoader bundle that registers one Conversation
@@ -87,6 +87,7 @@ Single source of truth for money. The client embeds no price list.
 | `models[].tiers[].prices` | object | `input`, `cacheRead`, `cacheWrite`, `output`: non-negative finite numbers, CNY per million tokens |
 | `models[].writeTiers[]` | array, optional | `{ id, label?, cacheWrite, ttlMinutes? }`; overrides `tiers[].prices.cacheWrite`; `ttlMinutes` is the lifetime that write price buys |
 | `models[].cache` | object, optional | `{ ttlMinutes }` (non-negative number or `null`) — how long the provider keeps this model's prompt cache; the insight cards price pauses against it. `null` means "no expiry modelled" |
+| `models[].tokensPerText` | number, optional | positive finite; relative token fertility of this tokenizer against the reference one. Defaults to `1`. Scales only the Compare table (same text, not same tokens) and never the recorded bill |
 | `models[].peak` | object, optional | `{ timezone, weekdaysOnly, windows: [[start, end], …] }` |
 
 `peak` requires a tier with `id === 'peak'` (the off-peak tier is the one named `offpeak`,
@@ -146,6 +147,21 @@ never changes any arithmetic.
 - Compare table: every model in the table is priced at the currently selected tier and write
   tier with the same usage; the ratio is `total / cheapest`, and a ratio within 0.05 of 1 is
   marked as the baseline (基线).
+- Effective input price: `input × (1 − r) + cacheRead × r` at the session's hit rate `r`;
+  `null` without both prices. The price table shows it beside the sticker input price.
+- Compare scaling: a model whose `tokensPerText` is not 1 prices `usage × tokensPerText`
+  (prompt and output), so its row answers "the same text", not "the same tokens". The recorded
+  bill never scales.
+- Break-even hit rate: for rows A and B with prompt `I` and output `O`,
+  `r* = −(I(in_A − in_B) + O(out_A − out_B)) / (I((hit_A − in_A) − (hit_B − in_B)))`. It is
+  reported only when the sign of `C_A − C_B` differs at `r = 0` and `r = 1` and
+  `0 < r* < 1`; `aCheaperAbove` is that sign at `r = 1`. The Compare row prints it as
+  "cheaper above / below {rate} hit", tinted when the session's own `r` is already past it.
+- Mixed models: when the ledger lists more than one *distinct* model name, each step is priced at its own model
+  (resolved at the selected tier, default write tier) instead of the selected table. Unknown
+  models fall back to the selected prices and are flagged `未入表`. The card reports
+  `total` (per step), `single` (the same ledger under the selected table), `delta` and the
+  switch count. It is an insight, not a replacement for the projection's recorded bill.
 - Price table: each model × tier row renders `prices.json` as-is — unit prices, `writeTiers` as
   `5m / 1h`, and the read discount `input / cacheRead`; the row matching the selected model and
   tier is tinted. Labels use `label[lang]` when present, else the id.

@@ -199,3 +199,15 @@ test('a write tier TTL must be a number when present', () => {
   assert.match(validatePrices(broken).join(' '), /writeTiers\[0\]\.ttlMinutes/)
 })
 
+
+test('a tokenizer multiplier must be a positive number when present', () => {
+  const good = clone(shipped)
+  good.models[0].tokensPerText = 1.3
+  assert.deepEqual(validatePrices(good), [])
+  const zero = clone(shipped)
+  zero.models[0].tokensPerText = 0
+  assert.match(validatePrices(zero).join(' '), /tokensPerText/)
+  const text = clone(shipped)
+  text.models[0].tokensPerText = '1.3'
+  assert.match(validatePrices(text).join(' '), /tokensPerText/)
+})

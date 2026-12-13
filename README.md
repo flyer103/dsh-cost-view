@@ -22,14 +22,14 @@ dsh plugin --profile desktop add @flyer103/dsh-cost-view
 
 # GitHub, default branch or a pinned tag
 dsh plugin --profile desktop add github:flyer103/dsh-cost-view
-dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.3.1
+dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.4.0
 
 # local checkout (records a link: dependency)
 cd /path/to/dsh-cost-view
 dsh plugin --profile desktop add "$(pwd)"
 
 # tarball built with `npm pack`
-dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.3.1.tgz
+dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.4.0.tgz
 ```
 
 Use the profile you actually run: `desktop` for the Desktop app, `web` for a web profile.
@@ -59,8 +59,11 @@ Then **restart DSH**, open a session, and pick **Cost** (「成本」) in the vi
 - **Same-usage compare** — every model in the table priced on this session's exact tokens,
   cheapest marked as the baseline, others shown as `N.N×`. Holds the workload fixed and varies
   only the price.
+- **Break-even notes** — the hit rate at which a row would overtake the cheapest one, so a
+  "cheaper in theory" row says what it needs from your cache, not just what it costs today.
 - **Price table panel** — every model × tier row with its unit prices and read discount, so each
-  `N.N×` above has a visible denominator; the row currently being applied is highlighted.
+  `N.N×` above has a visible denominator; the row currently being applied is highlighted. The **effective input** column blends the miss and hit prices at this session's
+  hit rate, which is the number the bill actually pays per prompt token.
 - **Peak-aware tiers** — DeepSeek's off-peak windows (Mon–Fri 09:00–12:00, 14:00–18:00
   Asia/Shanghai) resolve automatically, or pin a tier by hand.
 - **Cache-write tiers** — Kimi's 5m / 1h write prices change only the cache-write row, so you
@@ -91,6 +94,9 @@ untouched.
   A 99%-cached session can still spend most of its regret under 30 s — that is prefix churn, not
   idle time, and the table makes the difference visible. The TTL selector (5m / 15m / 1h / never)
   re-splits pause versus prefix change and re-prices the summary line.
+- **Mixed models** — when a session switched models, a card prices each step at its own model
+  and shows the per-step total against the selected table; unknown models are flagged, never
+  dropped.
 - **Top leaks** — the five most expensive avoidable misses, with turn, step, clock time, gap,
   missed tokens and cause. One concrete thing to fix instead of a percentage.
 - **Efficiency profile** — first prompt size `F`, median growth per step `g`, context exponent
@@ -128,8 +134,8 @@ missing label falls back to the tier id (`offpeak` / `peak` / `standard`).
 - **No per-turn split of the bill.** The ¥ cards are whole-session; DSH's projection has no
   per-turn breakdown. The insight cards read per-step timestamps from the session log, which is
   a different source and is labelled as such.
-- **No mixed-model accounting.** A session that used several models is priced with the
-  selected table only.
+- **No mixed-model accounting on the cards.** The four cards price a mixed session with the
+  selected table; the Mixed models card prices its ledger per step, as an insight.
 - **No subscription maths.** Plans billed per quota window have no ¥ per token.
 - **No budget gate, no keep-alive, no TTL auto-selection.** Those change what is sent, so they
   need a provider middleware, which a plugin cannot reach. What a plugin *can* do — price the

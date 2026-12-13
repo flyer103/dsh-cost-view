@@ -21,14 +21,14 @@ dsh plugin --profile desktop add @flyer103/dsh-cost-view
 
 # GitHub：默认分支，或固定到 tag
 dsh plugin --profile desktop add github:flyer103/dsh-cost-view
-dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.3.1
+dsh plugin --profile desktop add github:flyer103/dsh-cost-view#v0.4.0
 
 # 本地路径（记录为 link: 依赖）
 cd /path/to/dsh-cost-view
 dsh plugin --profile desktop add "$(pwd)"
 
 # 用 npm pack 打出的 tarball
-dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.3.1.tgz
+dsh plugin --profile desktop add /absolute/path/flyer103-dsh-cost-view-0.4.0.tgz
 ```
 
 `--profile` 用你实际运行的那个：Desktop 应用用 `desktop`，自己起的 web 进程用 `web` 或你的
@@ -54,8 +54,11 @@ node scripts/install.mjs --profile desktop --dry-run  # 只打印计划
   「输出」撑起来的。
 - **同用量对照**：把这一份真实 token 依次乘上表里每一家的单价，最便宜的一行标为基准，其余
   显示 `N.N×`。工作量固定，只变价目。
+- **拐点提示**：每一行还会给出「命中率高到多少时，这一家才会反超基准」——它说的不是今天贵多少，
+  而是你需要多好的缓存才轮得到它。
 - **价目表**：每个模型 × 档位一行，列出单价与命中折扣，上面每个 `N.N×` 都有可见的分母；
-  当前生效的那一行会高亮。
+  当前生效的那一行会高亮。 **有效输入**一列把未命中价与命中价按本会话的命中率混合，是账单真正付出的每百万
+  prompt token 单价。
 - **高峰档自动判定**：DeepSeek 的闲置时段（周一至周五 09:00–12:00、14:00–18:00 之外，
   Asia/Shanghai）自动命中，也可以手动钉死某一档。
 - **缓存写入分档**：Kimi 的 5m / 1h 写入价只影响「缓存写入」这一行，看长 TTL 值不值，不用
@@ -82,6 +85,8 @@ node scripts/install.mjs --profile desktop --dry-run  # 只打印计划
   会话，浪费也可能几乎全落在「不到 30 秒」这一桶——那是前缀在变，不是人在发呆；这张表就是
   用来区分两者的。上面的 TTL 下拉（5 分钟 / 15 分钟 / 1 小时 / 不过期）只重新划分「停顿 vs
   前缀变化」并重算汇总行。
+- **混合模型**：会话中途换过模型时，按每一步当时的模型分别计价，给出逐跳总额、按当前单表的
+  总额与差额；不在价目表里的模型会标「未入表」，不会被静默丢弃。
 - **最贵的几次未命中**：浪费金额最大的五个步骤，带轮次、步号、时钟时间、之前的间隔、未命中
   token 与原因标签。要动手改的时候，看这张表，不看去敏的百分比。
 - **效率画像**：首步 prompt 规模 `F`、每步增长中位数 `g`、上下文指数 `α`、工具 schema 字节数、
@@ -115,7 +120,8 @@ node scripts/install.mjs --profile desktop --dry-run  # 只打印计划
 
 - **没有逐轮拆分账单**：金额卡都是整个会话的，DSH 的 projection 本身没有按轮分组的账。
   洞察卡另读会话日志里的逐步时间戳，来源不同，界面上也标明了。
-- **不处理混用模型**：一个会话里用过多个模型时，只会按当前选中的价目表统一定价。
+- **金额卡不处理混用模型**：四张卡仍按当前选中的价目表统一定价；混用模型另有一张「混合模型」卡，
+  按日志逐步计价，属于洞察而非另一份账单。
 - **不算订阅制**：按配额窗口计费的套餐没有「每 token 多少钱」这个概念。
 - **没有预算门限、没有保活、没有 TTL 自动选档**：这些都会改变「发出去什么」，必须落在
   provider 中间件里，插件够不到。插件能做的——给轨迹定价、归因浪费、回放一个反事实 TTL——

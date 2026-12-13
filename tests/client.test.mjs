@@ -629,3 +629,98 @@ test('the scorecard card turns per-turn cost into a per-task table', () => {
   assert.equal(I.ScorecardCard({ t: (key) => key, score: null }), null)
 })
 
+
+test('effective input price blends the miss and hit prices by the hit rate', () => {
+  const { effectiveInputPrice } = loadBundle().exports.__internals
+  assert.equal(effectiveInputPrice({ input: 8, cacheRead: 0.4 }, 0), 8)
+  assert.equal(effectiveInputPrice({ input: 8, cacheRead: 0.4 }, 1), 0.4)
+  assert.ok(Math.abs(effectiveInputPrice({ input: 8, cacheRead: 0.4 }, 0.95) - 0.78) < 1e-9)
+  assert.equal(effectiveInputPrice({ input: 8, cacheRead: null }, 0.5), null)
+})
+
+test('the break-even hit rate is where two tables tie', () => {
+  const { breakEvenHitRate } = loadBundle().exports.__internals
+  const usage = { uncachedInputTokens: 1000000, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 100000 }
+  const a = { input: 2, cacheRead: 0.2, output: 10 }
+  const b = { input: 1, cacheRead: 0.25, output: 10 }
+  const be = breakEvenHitRate(usage, a, b)
+  assert.ok(be !== null)
+  assert.ok(Math.abs(be.rate - 0.95238) < 0.001)
+  assert.equal(be.aCheaperAbove, true)
+  assert.equal(breakEvenHitRate(usage, a, a), null)
+})
+
+test('a mixed-model ledger is priced step by step', () => {
+  const { mixedModelOf } = loadBundle().exports.__internals
+  const models = [
+    { id: 'alpha', tiers: [{ id: 'std', prices: { input: 10, cacheRead: 1, cacheWrite: 10, output: 10 } }] },
+    { id: 'beta', tiers: [{ id: 'std', prices: { input: 20, cacheRead: 2, cacheWrite: 20, output: 20 } }] },
+  ]
+  const ledger = {
+    models: [{ provider: 'p', model: 'alpha' }, { provider: 'p', model: 'beta' }],
+    steps: { turn: [0, 0], step: [0, 1], model: [0, 1], miss: [100, 100], read: [0, 0], write: [0, 0], out: [0, 0] },
+  }
+  const flat = { input: 10, cacheRead: 1, cacheWrite: 10, output: 10 }
+  const mixed = mixedModelOf(ledger, models, flat, 'std', null, 0)
+  assert.ok(mixed !== null)
+  assert.equal(mixed.switches, 1)
+  assert.ok(Math.abs(mixed.total - 0.003) < 1e-9)
+  assert.ok(Math.abs(mixed.single - 0.002) < 1e-9)
+  assert.ok(Math.abs(mixed.delta - 0.001) < 1e-9)
+  assert.equal(mixedModelOf({ models: [{ model: 'alpha' }], steps: ledger.steps }, models, flat, 'std', null, 0), null)
+})
+
+test('the mixed-model card renders one row per model', () => {
+  const { exports } = loadBundle()
+  const t = (key) => key
+  const card = exports.__internals.MixedCard({
+    t,
+    mixed: {
+      total: 3,
+      single: 2,
+      delta: 1,
+      switches: 1,
+      steps: 2,
+      rows: [
+        { name: 'alpha', steps: 1, cost: 1, known: true },
+        { name: 'beta', steps: 1, cost: 2, known: false },
+      ],
+    },
+  })
+  assert.equal(card.type, 'section')
+  const text = JSON.stringify(card)
+  assert.ok(text.includes('mixed.title'))
+  assert.ok(text.includes('mixed.delta'))
+  assert.ok(text.includes('mixed.unknown'))
+})
+
+test('the compare table prints the break-even note and the price table the effective column', () => {
+  const { exports } = loadBundle()
+  const t = (key) => key
+  const compare = exports.__internals.Compare({
+    t,
+    rows: [
+      { id: 'a', label: 'A', tierLabel: null, total: 1, selected: false, note: null },
+      { id: 'b', label: 'B', tierLabel: null, total: 2, selected: false, note: { text: 'cheaper above 88% hit', crossed: true } },
+    ],
+  })
+  assert.ok(JSON.stringify(compare).includes('cheaper above 88% hit'))
+  const prices = exports.__internals.PriceTable({
+    t,
+    hit: 0.5,
+    selectedId: 'a',
+    selectedTierId: 'std',
+    models: [{ id: 'a', label: { en: 'A' }, tiers: [{ id: 'std', prices: { input: 8, cacheRead: 0.4, cacheWrite: 8, output: 40 } }] }],
+  })
+  const text = JSON.stringify(prices)
+  assert.ok(text.includes('price.effective'))
+  assert.ok(text.includes('4.2'))
+})
+
+test('a session that only changed tools is not a mixed session', () => {
+  const { mixedModelOf } = loadBundle().exports.__internals
+  const models = [{ id: 'alpha', tiers: [{ id: 'std', prices: { input: 10, cacheRead: 1, cacheWrite: 10, output: 10 } }] }]
+  const steps = { turn: [0, 0], step: [0, 1], model: [0, 1], miss: [100, 100], read: [0, 0], write: [0, 0], out: [0, 0] }
+  const ledger = { models: [{ model: 'alpha', toolBytes: 1 }, { model: 'alpha', toolBytes: 2 }], steps }
+  assert.equal(mixedModelOf(ledger, models, { input: 10, cacheRead: 1, cacheWrite: 10, output: 10 }, 'std', null, 0), null)
+})

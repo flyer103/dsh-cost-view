@@ -75,11 +75,19 @@ This is the honest form of "which model is cheaper": it holds the workload fixed
 only the price table. It does **not** model the fact that a cheaper model may need more
 steps, or a stronger one fewer.
 
+Each row also carries a **break-even note**: the hit rate at which it would tie the cheapest
+row, holding the prompt and output counts fixed and moving only the miss/hit split. A row that
+says "cheaper above 88% hit" is not cheaper today — it becomes cheaper if your workload caches
+better than 88%. The note is tinted once your own hit rate is already past that line. Rows whose
+lines never cross inside 0–100% show no note.
+
 ### Price table
 
 Every row is one model at one tier: input (miss), input (hit), cache write (5m / 1h where the
-table defines `writeTiers`), output, and the read discount — `input ÷ cacheRead`, i.e. how many
-cache hits one miss is worth. The row currently applied to the cards is tinted, so a typo in the
+table defines `writeTiers`), output, the read discount — `input ÷ cacheRead`, i.e. how many
+cache hits one miss is worth — and the **effective input** at your current hit rate
+(`input × (1 − r) + cacheRead × r`). The sticker price is what you pay at 0% hit; the effective
+column is what this session actually pays per prompt token. The row currently applied to the cards is tinted, so a typo in the
 selected tier is visible rather than inferred.
 
 This panel is the denominator behind the compare card: every `N.N×` there is one division in
@@ -156,13 +164,23 @@ an assumption — retries and failures are already inside the rate you type in.
 ceiling, the gap ledger under the current TTL, the scenario table and the scorecard. It is built
 from the same numbers on screen, so it can be pasted into a review without re-deriving anything.
 
+### Mixed models
+
+A session that switched models is not one price table: every step bills at the model that served
+it, and a switch also resets the provider's prefix cache. When the ledger lists more than one
+distinct model, a **Mixed models** card prices each step at its own model and shows the per-step total,
+the same ledger under the selected table, and the gap. Models missing from `prices.json` are
+priced with the selected table and tagged 未入表. The four cards above stay on the selected
+table; the card is a measurement of the ledger, not a second bill.
+
 ## Where the numbers stop being true
 
 1. **Whole-session projection.** Every number is for the whole session, not for one turn or
    one step. There is no per-turn split, so you cannot price "just this last turn".
-2. **One model at a time.** If the session used several models, the selected price table is
-   applied to all four buckets. DSH's projection carries no per-model split, so a mixed
-   session's ¥ is an upper or lower bound, not a measurement.
+2. **One model at a time, on the cards.** The four cards price the whole session with the
+   selected table; DSH's projection carries no per-model split. A mixed session still gets a
+   per-step total from its ledger in the Mixed models card, but the cards above it remain a
+   single-table figure.
 3. **Counterfactual, not billed.** The tab prices the projection with the table you selected.
    Actual invoices come from the provider; a gateway that bills differently (or a subscription
    that bills nothing per token) will not match.
